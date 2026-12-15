@@ -1,106 +1,72 @@
 package com.jobbot.auto_job_mailer.service;
 
-import com.jobbot.auto_job_mailer.bot.JobTelegramBot;
 import com.jobbot.auto_job_mailer.entity.EmailQueue;
 import com.jobbot.auto_job_mailer.repository.EmailQueueRepository;
-import org.json.JSONObject;
-import org.springframework.context.annotation.Lazy;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.LocalDateTime;
-import java.util.Base64;
 import java.util.Optional;
 import java.util.Random;
 
 @SuppressWarnings("null")
 @Service
 public class EmailSchedulerService {
+    @Autowired
+    private EmailQueueRepository queueRepository;
 
-    private final EmailQueueRepository queueRepository;
-    private final JobTelegramBot telegramBot;
-    private final HttpClient httpClient;
+    @Autowired
+    private JavaMailSender mailSender;
+
     private final Random random = new Random();
 
-    public EmailSchedulerService(EmailQueueRepository queueRepository, @Lazy JobTelegramBot telegramBot) {
-        this.queueRepository = queueRepository;
-        this.telegramBot = telegramBot;
-        this.httpClient = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.ALWAYS)
-                .build();
-    }
-        @Scheduled(initialDelay = 10000, fixedDelay = 180000)
+    // App start hone ke 5 second baad hi check karega, aur phir har 1 minute (60,000 ms) mein chalega
+    @Scheduled(initialDelay = 5000, fixedDelay = 60000)
     public void processEmailQueue() {
+        System.out.println("[Scheduler] Checking pending emails in queue...");
         Optional<EmailQueue> pendingEmailOpt = queueRepository.findFirstByStatusOrderByCreatedAtAsc("PENDING");
         if (pendingEmailOpt.isEmpty()) return;
 
         EmailQueue emailTask = pendingEmailOpt.get();
+        System.out.println("[Scheduler] Found pending email for: " + emailTask.getRecipientEmail());
 
         try {
-            int randomDelayMs = (10 + random.nextInt(31)) * 1000;
+            int randomDelayMs = (5 + random.nextInt(15)) * 1000; // 5 to 20 sec delay for testing
             Thread.sleep(randomDelayMs);
 
-            sendViaGoogleWebhook(emailTask);
+            sendEmailWithAttachment(emailTask);
 
             emailTask.setStatus("SENT");
             emailTask.setSentAt(LocalDateTime.now());
             queueRepository.save(emailTask);
-            System.out.println("[Scheduler] SUCCESS! Sent to: " + emailTask.getRecipientEmail());
-
-            // Check if queue is now empty (handles both 1-email and 100-email batches!)
-            long remaining = queueRepository.countByStatus("PENDING");
-            if (remaining == 0) {
-                long totalSent = queueRepository.countByStatus("SENT");
-                long totalFailed = queueRepository.countByStatus("FAILED");
-                telegramBot.sendNotification(
-                    "Batch Dispatch Complete!\n" +
-                    "• Total Sent: " + totalSent + "\n" +
-                    "• Total Failed: " + totalFailed + "\n" +
-                    "Use /history to view details."
-                );
-            }
+            System.out.println("[Scheduler] SUCCESS! Sent resume to: " + emailTask.getRecipientEmail());
 
         } catch (Exception e) {
             emailTask.setStatus("FAILED");
             queueRepository.save(emailTask);
-            System.err.println("[Scheduler] FAILED for " + emailTask.getRecipientEmail() + ": " + e.getMessage());
-
-            telegramBot.sendNotification(
-                "Email Failed for: " + emailTask.getRecipientEmail() + "\n" +
-                "Reason: " + e.getMessage()
-            );
+            System.err.println("[Scheduler] FAILED to send email: " + e.getMessage());
+            e.printStackTrace();
         }
     }
 
-    private void sendViaGoogleWebhook(EmailQueue emailTask) throws Exception {
-        String webhookUrl = System.getenv("GMAIL_WEBHOOK_URL");
-        if (webhookUrl == null || webhookUrl.isBlank()) {
-            throw new IllegalStateException("GMAIL_WEBHOOK_URL environment variable is missing!");
-        }
 
-        ClassPathResource resumeResource = new ClassPathResource("resumes/" + emailTask.getResumeFileName());
-        String base64Pdf = Base64.getEncoder().encodeToString(resumeResource.getInputStream().readAllBytes());
+    private void sendEmailWithAttachment (EmailQueue emailTask) throws Exception {
+        MimeMessage message = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, true);
 
-        JSONObject payload = new JSONObject()
-                .put("to", emailTask.getRecipientEmail())
-                .put("subject", emailTask.getSubject())
-                .put("body", emailTask.getBody())
-                .put("pdfBase64", base64Pdf);
+        helper.setTo(emailTask.getRecipientEmail());
+        helper.setSubject(emailTask.getSubject());
+        helper.setText(emailTask.getBody());
 
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(webhookUrl.trim()))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
-                .build();
+        String chosenResume = emailTask.getResumeFileName();
+        ClassPathResource resumeFile = new ClassPathResource("resumes/" + chosenResume);
+        helper.addAttachment("Priyanshu_Sharma_Resume.pdf", resumeFile);
 
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200 || !response.body().contains("SUCCESS")) {
-            throw new RuntimeException("Webhook error (" + response.statusCode() + "): " + response.body());
-        }
+        mailSender.send(message);
     }
 }

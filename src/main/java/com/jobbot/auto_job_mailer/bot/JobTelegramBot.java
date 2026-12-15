@@ -39,24 +39,10 @@ public class JobTelegramBot extends TelegramLongPollingBot {
         return botUsername;
     }
 
-    private volatile Long activeChatId;
-
-    public Long getActiveChatId() {
-        return activeChatId;
-    }
-
-    public void sendNotification(String text) {
-        if (activeChatId != null) {
-            sendReply(activeChatId, text);
-        }
-    }
-
-
     @Override
     public void onUpdateReceived(Update update) {
         if (!update.hasMessage()) return;
         long chatId = update.getMessage().getChatId();
-        this.activeChatId = chatId;
 
         // 1. Handle Text Messages & Commands
         if (update.getMessage().hasText()) {
@@ -142,8 +128,6 @@ public class JobTelegramBot extends TelegramLongPollingBot {
                     : "No new valid HR email addresses were found, or they have already been queued/sent.");
             return;
         }
-
-
 
         // 2. Handle Uploaded PDF Documents
         if (update.getMessage().hasDocument()) {
