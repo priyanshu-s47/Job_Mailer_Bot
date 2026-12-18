@@ -33,6 +33,14 @@
 			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
 
+		<!-- Microsoft Playwright for Java -->
+		<dependency>
+			<groupId>com.microsoft.playwright</groupId>
+			<artifactId>playwright</artifactId>
+			<version>1.49.0</version>
+		</dependency>
+
+
 		<!-- Database Drivers (H2 Embedded & MySQL) -->
 		<dependency>
 			<groupId>com.h2database</groupId>

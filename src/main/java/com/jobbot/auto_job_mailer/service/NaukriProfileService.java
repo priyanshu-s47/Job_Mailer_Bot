@@ -1,0 +1,148 @@
+package com.jobbot.auto_job_mailer.service;
+
+import com.jobbot.auto_job_mailer.bot.JobTelegramBot;
+import com.microsoft.playwright.*;
+import com.microsoft.playwright.options.LoadState;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadLocalRandom;
+
+@Service
+public class NaukriProfileService {
+
+    @Value("${NAUKRI_SESSION_JSON:}")
+    private String naukriSessionJson;
+
+    @Lazy
+    @Autowired
+    private JobTelegramBot telegramBot;
+
+    private static final String FULLSTACK_HEADLINE =
+        "MCA 2026 | Full-Stack Software Engineer | Java, Spring Boot, Microservices, React.js, Next.js, REST APIs, MySQL, PostgreSQL, Docker | Immediate Joiner";
+
+    // Har din subah 9:00 AM IST par trigger hoga
+    @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Kolkata")
+    public void scheduleDailyNaukriRefresh() {
+        // 1 se 53 tak random number + 1 => 2 se 54 minutes (9:02 AM se 9:54 AM ke beech)
+        int randomMinutes = ThreadLocalRandom.current().nextInt(1, 54) + 1;
+        long randomDelayMs = randomMinutes * 60_000L;
+
+        System.out.println("[Naukri Scheduler] Triggered at 9:00 AM IST. Waiting "
+            + randomMinutes + " mins (" + randomDelayMs + " ms) before updating...");
+
+        CompletableFuture.runAsync(() -> {
+            try {
+                Thread.sleep(randomDelayMs);
+                String status = updateNaukriFullStackProfile();
+                telegramBot.sendNotification("⏰ *Daily Auto-Update Report:*\n" + status);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                System.err.println("[Naukri Scheduler] Sleep interrupted: " + e.getMessage());
+            }
+        });
+    }
+
+    public String updateNaukriFullStackProfile() {
+        if (naukriSessionJson == null || naukriSessionJson.isBlank()) {
+            return "❌ *Error:* `NAUKRI_SESSION_JSON` environment variable is missing on Render!";
+        }
+
+        Path tempAuthFile = null;
+        Path tempResumeFile = null;
+
+        try {
+            tempAuthFile = Files.createTempFile("naukri-auth-", ".json");
+            Files.writeString(tempAuthFile, naukriSessionJson);
+
+            ClassPathResource resource = new ClassPathResource("fullstack_resume.pdf");
+            if (!resource.exists()) {
+                return "❌ *Error:* `fullstack_resume.pdf` not found in `src/main/resources/`!";
+            }
+
+            tempResumeFile = Files.createTempFile("Priyanshu_Sharma_FullStack_", ".pdf");
+            try (InputStream in = resource.getInputStream()) {
+                Files.copy(in, tempResumeFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            try (Playwright playwright = Playwright.create()) {
+                Browser browser = playwright.chromium().launch(
+                    new BrowserType.LaunchOptions()
+                        .setHeadless(true)
+                        .setArgs(List.of("--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"))
+                );
+
+                BrowserContext context = browser.newContext(
+                    new Browser.NewContextOptions()
+                        .setStorageStatePath(tempAuthFile)
+                        .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                );
+
+                Page page = context.newPage();
+                page.navigate("https://naukri.com");
+                page.waitForLoadState(LoadState.NETWORKIDLE);
+                humanDelay(2500, 4500);
+
+                if (page.url().contains("nlogin/login")) {
+                    browser.close();
+                    return "⚠️ *Alert:* Naukri session expired! Please regenerate `naukri-auth.json` and update `NAUKRI_SESSION_JSON` on Render.";
+                }
+
+                // Upload fullstack_resume.pdf
+                Locator fileInput = page.locator("input[type='file']#attachCV, input[type='file']").first();
+                fileInput.setInputFiles(tempResumeFile);
+                humanDelay(4000, 6000);
+
+                // Refresh Resume Headline for recruiter search boost
+                Locator editHeadlineBtn = page.locator("#lazyResumeHead .edit, .resumeHeadline .edit").first();
+                if (editHeadlineBtn.isVisible()) {
+                    editHeadlineBtn.click();
+                    humanDelay(1500, 2500);
+
+                    Locator headlineTextarea = page.locator("#resumeHeadlineTxt, textarea[id*='Headline']").first();
+                    headlineTextarea.fill("");
+                    humanDelay(500, 1000);
+                    headlineTextarea.fill(FULLSTACK_HEADLINE);
+                    humanDelay(1000, 2000);
+
+                    page.locator("button:has-text('Save')").first().click();
+                    humanDelay(2500, 4000);
+                }
+
+                String timeNow = LocalTime.now(ZoneId.of("Asia/Kolkata"))
+                    .format(DateTimeFormatter.ofPattern("hh:mm a"));
+                browser.close();
+
+                return "✅ *Success:* Naukri profile & `fullstack_resume.pdf` updated at *" + timeNow + " IST*!";
+            }
+        } catch (Exception e) {
+            return "❌ *Error updating Naukri profile:* " + e.getMessage();
+        } finally {
+            try {
+                if (tempAuthFile != null) Files.deleteIfExists(tempAuthFile);
+                if (tempResumeFile != null) Files.deleteIfExists(tempResumeFile);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void humanDelay(int minMs, int maxMs) {
+        try {
+            Thread.sleep(ThreadLocalRandom.current().nextInt(minMs, maxMs + 1));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
