@@ -6,15 +6,17 @@ import com.microsoft.playwright.options.LoadState;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
@@ -24,9 +26,6 @@ public class NaukriProfileService {
 
     @Value("${NAUKRI_SESSION_JSON:}")
     private String naukriSessionJson;
-
-    @Value("${FULLSTACK_RESUME_BASE64:}")
-    private String fullstackResumeBase64;
 
     @Lazy
     @Autowired
@@ -62,10 +61,6 @@ public class NaukriProfileService {
             return "❌ *Error:* `NAUKRI_SESSION_JSON` environment variable is missing on Render!";
         }
 
-        if (fullstackResumeBase64 == null || fullstackResumeBase64.isBlank()) {
-            return "❌ *Error:* `FULLSTACK_RESUME_BASE64` environment variable is missing on Render!";
-        }
-
         Path tempAuthFile = null;
         Path tempResumeFile = null;
 
@@ -73,9 +68,15 @@ public class NaukriProfileService {
             tempAuthFile = Files.createTempFile("naukri-auth-", ".json");
             Files.writeString(tempAuthFile, naukriSessionJson);
 
+            ClassPathResource resource = new ClassPathResource("resumes/fullstack_resume.pdf");
+            if (!resource.exists()) {
+                return "❌ *Error:* `fullstack_resume.pdf` not found in `src/main/resources/resumes/`!";
+            }
+
             tempResumeFile = Files.createTempFile("Priyanshu_Sharma_FullStack_", ".pdf");
-            byte[] pdfBytes = Base64.getDecoder().decode(fullstackResumeBase64.trim());
-            Files.write(tempResumeFile, pdfBytes);
+            try (InputStream in = resource.getInputStream()) {
+                Files.copy(in, tempResumeFile, StandardCopyOption.REPLACE_EXISTING);
+            }
 
             try (Playwright playwright = Playwright.create()) {
                 Browser browser = playwright.chromium().launch(
