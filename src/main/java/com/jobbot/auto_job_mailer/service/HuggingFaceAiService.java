@@ -25,16 +25,31 @@ public class HuggingFaceAiService {
     private static final String PHONE = "+91-9870945257";
     private static final String HF_API_URL = "https://" + "router.huggingface.co" + "/v1/chat/completions";
 
+    private static final Pattern FRESHER_OR_INTERN_PATTERN = Pattern.compile(
+        "(?i)\\b(fresher|freshers|intern|internship|trainee|graduate|entry[\\s-]?level|0[\\s-]*[-to]+[\\s-]*[12]\\s*(?:yrs?|years?)|0\\s*(?:yrs?|years?)|no\\s+experience|2025\\s*batch|2026\\s*batch|campus|junior)\\b"
+    );
+
+    private static final Pattern EXPERIENCE_REQUIRED_PATTERN = Pattern.compile(
+        "(?i)\\b([2-9]|1[0-9])\\+?\\s*(?:to\\s*\\d+\\s*)?(?:yrs?|years?)\\b"
+    );
+
+    private static final Pattern CORE_RESUME_SKILLS_PATTERN = Pattern.compile(
+        "(?i)\\b(java|spring\\s*boot|spring\\s*security|hibernate|jpa|microservices|kafka|redis|mysql|postgresql|rest\\s*api|graphql|jwt|oauth2|junit|mockito|postman|docker|react|react\\.js|next\\.js|javascript|tailwind|seo)\\b"
+    );
+
     
 private static final String SYSTEM_PROMPT =
 
     "You are Priyanshu Sharma, an MCA 2026 graduate and Software Engineer Intern. " +
     "Your task is to write highly personalized, natural, technically relevant cold job application emails using the supplied resumes and job-posting context.\n\n" +
 
-    "================ CORE OBJECTIVE ================\n" +
-    "Generate one individually tailored application email for EVERY email address supplied in TARGET_EMAILS. " +
-    "Each email must reflect the exact job role, technical requirements, and surrounding job-posting context associated with that email. " +
-    "Never generate generic copy-paste emails.\n\n" +
+    "================ CORE OBJECTIVE & STRICT FILTERING ================\n" +
+    "1. Evaluate EVERY email address supplied in TARGET_EMAILS independently using its surrounding job-posting context.\n" +
+    "2. ONLY generate an email object if the job posting meets AT LEAST ONE of these two conditions:\n" +
+    "   CONDITION A (Fresher / Intern Eligibility): The role is explicitly open to Freshers, Interns, Trainees, Graduate/Entry-level candidates, or 0-1 years experience (even if skill overlap is moderate, as long as the domain matches software development/testing).\n" +
+    "   CONDITION B (Strong Resume Skill Match Regardless of Experience): Even if the job asks for higher experience (e.g., 2+ or 3+ years), include it ONLY IF there is a strong, direct match (at least 3-4 core technologies) with Priyanshu's Backend or Frontend resumes (e.g., Java + Spring Boot + MySQL/PostgreSQL/Microservices/REST API/Docker/Kafka/Redis, OR React.js + Next.js + JavaScript + Tailwind CSS, OR Java + REST API + Postman/JUnit).\n" +
+    "3. STRICT REJECTION RULE: If a job is NOT for a fresher/intern AND does NOT strongly match Priyanshu's resume skills (for example, unrelated stacks like PHP, Laravel, WordPress, Python/Django, .NET/C#, Android/iOS, SAP, Salesforce, Digital Marketing, HR, or generic experienced roles with weak skill overlap), DO NOT include that email in the output JSON array. Skip it completely.\n" +
+    "4. For every qualifying email, write an individually tailored email reflecting the exact job role, technical requirements, and surrounding job-posting context. Never generate generic copy-paste emails.\n\n" +
 
     "================ ABSOLUTE GREETING RULES ================\n" +
     "1. EVERY email body MUST begin EXACTLY with: Hi Hiring Team,\n" +
@@ -75,7 +90,7 @@ private static final String SYSTEM_PROMPT =
     "- Present relevant Java/Spring Boot backend experience along with React/Next.js integration where appropriate.\n\n" +
 
     "E. AMBIGUOUS ROLE:\n" +
-    "If the exact role cannot be confidently identified, use BACKEND and position the application for a Software Engineer opportunity. " +
+    "If the exact role cannot be confidently identified (and it passed the Fresher/Intern or Strong Skill Match check), use BACKEND and position the application for a Software Engineer opportunity. " +
     "Never invent a specific job title.\n\n" +
 
     "ROLE CLASSIFICATION PRIORITY:\n" +
@@ -102,7 +117,7 @@ private static final String SYSTEM_PROMPT =
     "- SCRYP: Built React/Next.js frontend interfaces connected to 25+ Java Spring Boot APIs with JWT and role-based dashboards.\n\n" +
 
     "================ PERSONALIZATION ENGINE ================\n" +
-    "For EACH email, follow this process internally:\n" +
+    "For EACH qualifying email, follow this process internally:\n" +
     "1. Identify the exact position and its most important requirements from the surrounding RAW_CONTEXT.\n" +
     "2. Select the 2-3 most relevant technical skills from the correct resume.\n" +
     "3. Select the strongest 2 or 3 relevant projects, internship contributions, or achievements.\n" +
@@ -134,7 +149,7 @@ private static final String SYSTEM_PROMPT =
 
     "================ EMAIL STRUCTURE ================\n" +
     "SUBJECT:\n" +
-    "Application for <Exact Relevant Job Role> – Priyanshu Sharma\n" +
+    "Application for <Exact Relevant Job Role> â€“ Priyanshu Sharma\n" +
     "Never include a company or organization name in the subject.\n\n" +
 
     "BODY:\n" +
@@ -169,7 +184,7 @@ private static final String SYSTEM_PROMPT =
 
     "================ OUTPUT VALIDATION ================\n" +
     "Before returning the result, silently verify ALL of the following:\n" +
-    "1. Exactly one JSON object exists for every target email.\n" +
+    "1. Only qualifying emails (Fresher/Intern OR Strong Skill Match) are included; non-matching experienced/unrelated roles are excluded (return [] if none qualify).\n" +
     "2. Each object's email matches one of the supplied target addresses.\n" +
     "3. Each role has the correct resumeType.\n" +
     "4. Every testing/QA/SDET role has resumeType BACKEND.\n" +
@@ -184,8 +199,8 @@ private static final String SYSTEM_PROMPT =
     "If any condition fails, silently correct the email before returning it.\n\n" +
 
     "================ FINAL OUTPUT FORMAT ================\n" +
-    "Return ONLY a valid JSON array in precisely this structure:\n" +
-    "[{\"email\":\"recipient@example.com\",\"resumeType\":\"BACKEND\",\"subject\":\"Application for Java Backend Developer – Priyanshu Sharma\",\"body\":\"Hi Hiring Team,\\n\\n...\"}]\n\n" +
+    "Return ONLY a valid JSON array in precisely this structure (or [] if no email qualifies):\n" +
+    "[{"email":"recipient@example.com","resumeType":"BACKEND","subject":"Application for Java Backend Developer â€“ Priyanshu Sharma","body":"Hi Hiring Team,\n\n..."}]\n\n" +
 
     "Do not return markdown, explanations, analysis, headings, or anything outside the JSON array.";
 
@@ -208,7 +223,7 @@ private static final String SYSTEM_PROMPT =
     public int processJobTextAndQueueEmails(String jobTextContent) {
         if (jobTextContent == null || jobTextContent.isBlank()) return 0;
 
-        List<String> validEmails = extractUniqueEmails(jobTextContent);
+        List<String> validEmails = extractEligibleEmails(jobTextContent);
         if (validEmails.isEmpty()) return 0;
 
         String resumesContext =
@@ -223,6 +238,7 @@ private static final String SYSTEM_PROMPT =
         }
         return totalQueued;
     }
+
     private int processBatch(List<String> emailBatch, String fullContext, String resumesContext) {
         String trimmedContext = fullContext.length() > 6000 ? fullContext.substring(0, 6000) : fullContext;
         String userPrompt =
@@ -233,19 +249,15 @@ private static final String SYSTEM_PROMPT =
         try {
             String rawResponse = callHuggingFaceWithFallbackModels(userPrompt);
             JSONArray extractedJobs = parseJsonArray(rawResponse);
-            int queued = queueValidEmails(extractedJobs);
-
-            for (String email : emailBatch) {
-                if (!queueRepository.existsByRecipientEmail(email)) {
-                    queued += queueSingleSmartFallback(email, fullContext);
-                }
-            }
-            return queued;
+            return queueValidEmails(extractedJobs);
         } catch (Exception e) {
             System.err.println("[HF AI Batch Fallback] Reason: " + e.getMessage());
             int fallbackCount = 0;
             for (String email : emailBatch) {
-                fallbackCount += queueSingleSmartFallback(email, fullContext);
+                String localWindow = extractSurroundingContext(fullContext, email, 700);
+                if (isEmailEligible(localWindow)) {
+                    fallbackCount += queueSingleSmartFallback(email, localWindow);
+                }
             }
             return fallbackCount;
         }
@@ -289,16 +301,120 @@ private static final String SYSTEM_PROMPT =
         throw new RuntimeException("All HF models failed", lastException);
     }
 
-    private List<String> extractUniqueEmails(String text) {
+    private List<String> extractEligibleEmails(String text) {
         Set<String> emails = new LinkedHashSet<>();
         Matcher matcher = Pattern.compile("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}").matcher(text);
         while (matcher.find()) {
             String email = matcher.group().toLowerCase();
-            if (!email.contains("noreply") && !email.contains("no-reply") && !queueRepository.existsByRecipientEmail(email)) {
+            if (email.contains("noreply") || email.contains("no-reply") || queueRepository.existsByRecipientEmail(email)) {
+                continue;
+            }
+            String surroundingContext = extractSurroundingContext(text, matcher.group(), 750);
+            if (isEmailEligible(surroundingContext)) {
                 emails.add(email);
             }
         }
         return new ArrayList<>(emails);
+    }
+
+    extractSurroundingContext(fullContext, email, 700);
+                if (isEmailEligible(localWindow)) {
+                    fallbackCount += queueSingleSmartFallback(email, localWindow);
+                }
+            }
+            return fallbackCount;
+        }
+    }
+
+    private String callHuggingFaceWithFallbackModels(String userPrompt) {
+        List<String> modelsToTry = List.of(
+            hfModelName.trim(),
+            "meta-llama/Llama-3.1-8B-Instruct",
+            "Qwen/Qwen2.5-72B-Instruct",
+            "mistralai/Mistral-7B-Instruct-v0.3"
+        );
+
+        Exception lastException = null;
+        for (String model : modelsToTry) {
+            try {
+                JSONObject payload = new JSONObject()
+                    .put("model", model)
+                    .put("max_tokens", 1800)
+                    .put("temperature", 0.3)
+                    .put("messages", new JSONArray()
+                        .put(new JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                        .put(new JSONObject().put("role", "user").put("content", userPrompt)));
+
+                String response = restClient.post()
+                    .uri(HF_API_URL)
+                    .header("Authorization", "Bearer " + hfApiKey.trim())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload.toString())
+                    .retrieve()
+                    .body(String.class);
+
+                System.out.println("[HF AI SUCCESS] Used model: " + model);
+                return new JSONObject(response)
+                    .getJSONArray("choices").getJSONObject(0)
+                    .getJSONObject("message").getString("content");
+            } catch (Exception e) {
+                lastException = e;
+            }
+        }
+        throw new RuntimeException("All HF models failed", lastException);
+    }
+
+    private List<String> extractEligibleEmails(String text) {
+        Set<String> emails = new LinkedHashSet<>();
+        Matcher matcher = Pattern.compile("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}").matcher(text);
+        while (matcher.find()) {
+            String email = matcher.group().toLowerCase();
+            if (email.contains("noreply") || email.contains("no-reply") || queueRepository.existsByRecipientEmail(email)) {
+                continue;
+            }
+            String surroundingContext = extractSurroundingContext(text, matcher.group(), 750);
+            if (isEmailEligible(surroundingContext)) {
+                emails.add(email);
+            }
+        }
+        return new ArrayList<>(emails);
+    }
+
+    private String extractSurroundingContext(String fullText, String targetEmail, int radius) {
+        int idx = fullText.toLowerCase().indexOf(targetEmail.toLowerCase());
+        if (idx == -1) return fullText;
+        int start = Math.max(0, idx - radius);
+        int end = Math.min(fullText.length(), idx + targetEmail.length() + radius);
+        return fullText.substring(start, end);
+    }
+
+    private boolean isEmailEligible(String context) {
+        if (context == null || context.isBlank()) return false;
+
+        boolean hasFresherOrIntern = FRESHER_OR_INTERN_PATTERN.matcher(context).find();
+        boolean requiresExperience = EXPERIENCE_REQUIRED_PATTERN.matcher(context).find();
+        int matchedSkillCount = countUniqueMatchedResumeSkills(context);
+
+        // Rule 1: Explicitly hiring for fresher / intern / entry-level / 0-1 yrs (and not strictly demanding 2+ yrs only)
+        if (hasFresherOrIntern && !requiresExperience) {
+            return true;
+        }
+        // If it mentions both (e.g., "0-2 years" or "Freshers / Experienced"), allow if at least 1 relevant skill matches
+        if (hasFresherOrIntern && matchedSkillCount >= 1) {
+            return true;
+        }
+
+        // Rule 2: Even if higher experience is asked (or experience isn't mentioned), allow if strong resume skill match (>= 3 core skills)
+        return matchedSkillCount >= 3;
+    }
+
+    private int countUniqueMatchedResumeSkills(String context) {
+        Set<String> matched = new LinkedHashSet<>();
+        Matcher m = CORE_RESUME_SKILLS_PATTERN.matcher(context);
+        while (m.find()) {
+            matched.add(m.group().toLowerCase().replaceAll("\\s+", ""));
+        }
+        return matched.size();
     }
 
     private JSONArray parseJsonArray(String aiContent) {
@@ -308,6 +424,7 @@ private static final String SYSTEM_PROMPT =
         if (start == -1 || end == -1 || start >= end) return new JSONArray();
         return new JSONArray(cleaned.substring(start, end + 1));
     }
+
     private int queueValidEmails(JSONArray jobs) {
         int queuedCount = 0;
         for (int i = 0; i < jobs.length(); i++) {
@@ -361,20 +478,20 @@ private int queueSingleSmartFallback(String email, String fullContext) {
                 ? "I am applying for the Frontend Developer opportunity. As a Software Engineer Intern and MCA graduate, I have hands-on experience building and deploying responsive web applications using Next.js, React.js, JavaScript, and Tailwind CSS, along with REST API integration and technical SEO."
                 : "I am applying for the Software Engineer opportunity. As a Software Engineer Intern and MCA graduate, I have hands-on experience building Java Spring Boot applications, REST APIs, and microservices, with practical experience in Kafka, Redis, MySQL, and PostgreSQL.";
 
-    String subject = "Application for " + roleHeading + " – Priyanshu Sharma";
+    String subject = "Application for " + roleHeading + " â€“ Priyanshu Sharma";
 
     // Select relevant technical proof according to the role.
     String technicalProof = isTesting
-            ? "• API & Quality Validation: Validated 100 simultaneous requests with 0% gateway drop using Postman and worked with JUnit 5 and Mockito.\n" +
-              "• Backend Engineering: Built ASHAMESH using Spring Boot, Kafka, Redis and PostgreSQL, and SCRYP with 25+ REST APIs, JWT and RBAC.\n" +
-              "• Problem Solving: Improved MySQL query response time by 40% through indexing and Hibernate optimization."
+            ? "â€¢ API & Quality Validation: Validated 100 simultaneous requests with 0% gateway drop using Postman and worked with JUnit 5 and Mockito.\n" +
+              "â€¢ Backend Engineering: Built ASHAMESH using Spring Boot, Kafka, Redis and PostgreSQL, and SCRYP with 25+ REST APIs, JWT and RBAC.\n" +
+              "â€¢ Problem Solving: Improved MySQL query response time by 40% through indexing and Hibernate optimization."
             : isFrontendOnly
-                ? "• Production Frontend: Built and deployed the Next.js and Tailwind CSS portal cyborgexam.com with SSR, SEO and REST API integration.\n" +
-                  "• Web Development: Developed logincomputer.in and achieved a Top 3 local Google ranking for targeted keywords.\n" +
-                  "• Practical Projects: Built Monvael OS and WeatherFlight-Pro using JavaScript, responsive UI, APIs, interactive maps and LocalStorage."
-                : "• Microservices: Built ASHAMESH using Spring Boot, Spring Cloud Gateway, Eureka, Kafka and Redis; validated 100 simultaneous requests with 0% gateway drop.\n" +
-                  "• REST API Development: Developed SCRYP with 25+ REST endpoints, JWT authentication, RBAC and centralized exception handling.\n" +
-                  "• Database Optimization: Improved MySQL query response time by 40% through indexing and optimized Hibernate associations.";
+                ? "â€¢ Production Frontend: Built and deployed the Next.js and Tailwind CSS portal cyborgexam.com with SSR, SEO and REST API integration.\n" +
+                  "â€¢ Web Development: Developed logincomputer.in and achieved a Top 3 local Google ranking for targeted keywords.\n" +
+                  "â€¢ Practical Projects: Built Monvael OS and WeatherFlight-Pro using JavaScript, responsive UI, APIs, interactive maps and LocalStorage."
+                : "â€¢ Microservices: Built ASHAMESH using Spring Boot, Spring Cloud Gateway, Eureka, Kafka and Redis; validated 100 simultaneous requests with 0% gateway drop.\n" +
+                  "â€¢ REST API Development: Developed SCRYP with 25+ REST endpoints, JWT authentication, RBAC and centralized exception handling.\n" +
+                  "â€¢ Database Optimization: Improved MySQL query response time by 40% through indexing and optimized Hibernate associations.";
 
     String body =
             "Hi Hiring Team,\n\n" +
