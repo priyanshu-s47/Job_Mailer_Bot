@@ -7,12 +7,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -31,17 +34,20 @@ public class NaukriProfileService {
     @Value("${FULLSTACK_RESUME_BASE64:}")
     private String fullstackResumeBase64;
 
+    @Autowired
+    private ResourceLoader resourceLoader;
+
     @Lazy
     @Autowired
     private JobTelegramBot telegramBot;
 
+    private static final String SAVED_RESUME_PATH = "/app/data/fullstack_resume.pdf";
+
     private static final String FULLSTACK_HEADLINE =
         "MCA 2026 | Full-Stack Software Engineer | Java, Spring Boot, Microservices, React.js, Next.js, REST APIs, MySQL, PostgreSQL, Docker | Immediate Joiner";
 
-    // Har din subah 9:00 AM IST par trigger hoga
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Kolkata")
     public void scheduleDailyNaukriRefresh() {
-        // 1 se 53 tak random number + 1 => 2 se 54 minutes (9:02 AM se 9:54 AM ke beech)
         int randomMinutes = ThreadLocalRandom.current().nextInt(1, 54) + 1;
         long randomDelayMs = randomMinutes * 60_000L;
 
@@ -60,6 +66,19 @@ public class NaukriProfileService {
         });
     }
 
+    public String saveUploadedFullStackResume(InputStream pdfStream) {
+        try {
+            Path targetPath = Paths.get(SAVED_RESUME_PATH);
+            if (targetPath.getParent() != null) {
+                Files.createDirectories(targetPath.getParent());
+            }
+            Files.copy(pdfStream, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            return "✅ Saved `fullstack_resume.pdf` securely for Naukri updates! Now run /naukri to update your profile immediately.";
+        } catch (Exception e) {
+            return "❌ Failed to save `fullstack_resume.pdf`: " + e.getMessage();
+        }
+    }
+
     public String updateNaukriFullStackProfile() {
         if (naukriSessionJson == null || naukriSessionJson.isBlank()) {
             return "❌ *Error:* `NAUKRI_SESSION_JSON` environment variable is missing on Render!";
@@ -74,7 +93,7 @@ public class NaukriProfileService {
 
             tempResumeFile = resolveFullStackResume();
             if (tempResumeFile == null) {
-                return "❌ *Error:* Resume not found! Either set `FULLSTACK_RESUME_BASE64` on Render or add `fullstack_resume.pdf` inside `src/main/resources/resumes/`.";
+                return "❌ *Error:* `fullstack_resume.pdf` not found! Send your `fullstack_resume.pdf` file directly in this Telegram chat once, and I will save it automatically.";
             }
 
             try (Playwright playwright = Playwright.create()) {
@@ -100,7 +119,7 @@ public class NaukriProfileService {
                     return "⚠️ *Alert:* Naukri session expired! Please regenerate `naukri-auth.json` and update `NAUKRI_SESSION_JSON` on Render.";
                 }
 
-                // Upload fullstack_resume.pdf
+                // Upload ONLY fullstack_resume.pdf
                 Locator fileInput = page.locator("input[type='file']#attachCV, input[type='file']").first();
                 fileInput.setInputFiles(tempResumeFile);
                 humanDelay(4000, 6000);
@@ -140,22 +159,46 @@ public class NaukriProfileService {
     private Path resolveFullStackResume() throws Exception {
         Path tempFile = Files.createTempFile("Priyanshu_Sharma_FullStack_", ".pdf");
 
-        // 1. First priority: Decode from FULLSTACK_RESUME_BASE64 env variable on Render
-        if (fullstackResumeBase64 != null && !fullstackResumeBase64.isBlank()) {
-            byte[] pdfBytes = Base64.getDecoder().decode(fullstackResumeBase64.replaceAll("\\s+", ""));
-            Files.write(tempFile, pdfBytes);
+        // 1. Check /app/data/fullstack_resume.pdf (saved via Telegram upload)
+        Path savedPath = Paths.get(SAVED_RESUME_PATH);
+        if (Files.exists(savedPath) && Files.size(savedPath) > 0) {
+            Files.copy(savedPath, tempFile, StandardCopyOption.REPLACE_EXISTING);
             return tempFile;
         }
 
-        // 2. Second priority: Check classpath locations (resumes/ first, then root resources/)
-        for (String path : List.of("resumes/fullstack_resume.pdf", "fullstack_resume.pdf")) {
-            ClassPathResource resource = new ClassPathResource(path);
-            if (resource.exists()) {
-                try (InputStream in = resource.getInputStream()) {
+        // 2. Check classpath:resumes/fullstack_resume.pdf & classpath:fullstack_resume.pdf
+        String[] locations = {
+            "classpath:resumes/fullstack_resume.pdf",
+            "classpath:/resumes/fullstack_resume.pdf",
+            "classpath:fullstack_resume.pdf",
+            "classpath:/fullstack_resume.pdf"
+        };
+        for (String loc : locations) {
+            Resource res = resourceLoader.getResource(loc);
+            if (res.exists()) {
+                try (InputStream in = res.getInputStream()) {
                     Files.copy(in, tempFile, StandardCopyOption.REPLACE_EXISTING);
                 }
                 return tempFile;
             }
+        }
+
+        // 3. Check ClassPathResource directly
+        for (String path : List.of("resumes/fullstack_resume.pdf", "fullstack_resume.pdf")) {
+            ClassPathResource cpr = new ClassPathResource(path);
+            if (cpr.exists()) {
+                try (InputStream in = cpr.getInputStream()) {
+                    Files.copy(in, tempFile, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return tempFile;
+            }
+        }
+
+        // 4. Fallback: Base64 env variable on Render
+        if (fullstackResumeBase64 != null && !fullstackResumeBase64.isBlank()) {
+            byte[] pdfBytes = Base64.getDecoder().decode(fullstackResumeBase64.replaceAll("\\s+", ""));
+            Files.write(tempFile, pdfBytes);
+            return tempFile;
         }
 
         Files.deleteIfExists(tempFile);
