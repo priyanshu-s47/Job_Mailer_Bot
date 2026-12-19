@@ -8,18 +8,21 @@ RUN mvn clean package -DskipTests -B
 # Stage 2: Run the JAR with Playwright & Pre-installed Chromium
 FROM mcr.microsoft.com/playwright/java:v1.49.0-noble
 WORKDIR /app
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data /app/pw-driver
 COPY --from=build /app/target/*.jar app.jar
 
-# Pre-install Chromium using unpacked Spring Boot classes & libs
-RUN mkdir -p /tmp/extracted && \
+# Extract driver-bundle.jar permanently into /app/pw-driver and pre-install Chromium
+RUN mkdir -p /tmp/extracted /tmp/bundle && \
     cd /tmp/extracted && \
     jar -xf /app/app.jar && \
-    java -cp "BOOT-INF/classes:BOOT-INF/lib/*" com.microsoft.playwright.CLI install chromium && \
-    rm -rf /tmp/extracted
+    jar -xf BOOT-INF/lib/driver-bundle-1.49.0.jar -C /tmp/bundle && \
+    cp -r /tmp/bundle/driver/linux/* /app/pw-driver/ && \
+    chmod -R +x /app/pw-driver && \
+    /app/pw-driver/playwright.sh install chromium && \
+    rm -rf /tmp/extracted /tmp/bundle
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 EXPOSE 8088
-ENTRYPOINT ["java", "-Xmx180m", "-Xms128m", "-XX:MaxMetaspaceSize=96m", "-XX:+UseSerialGC", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Xmx180m", "-Xms128m", "-XX:MaxMetaspaceSize=96m", "-XX:+UseSerialGC", "-Dplaywright.cli.dir=/app/pw-driver", "-jar", "app.jar"]
