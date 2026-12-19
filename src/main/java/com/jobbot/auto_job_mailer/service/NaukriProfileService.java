@@ -99,10 +99,6 @@ public class NaukriProfileService {
                 return "❌ *Error:* `fullstack_resume.pdf` not found! Send your `fullstack_resume.pdf` file directly in this Telegram chat once, and I will save it automatically.";
             }
 
-            if (Files.exists(Paths.get("/app/playwright-driver"))) {
-                System.setProperty("playwright.cli.dir", "/app/playwright-driver");
-            }
-
             Playwright.CreateOptions createOptions = new Playwright.CreateOptions()
                 .setEnv(Map.of(
                     "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1",
