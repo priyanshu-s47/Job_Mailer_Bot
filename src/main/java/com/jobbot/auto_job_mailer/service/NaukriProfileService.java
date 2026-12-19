@@ -13,6 +13,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -97,6 +99,10 @@ public class NaukriProfileService {
                 return "❌ *Error:* `fullstack_resume.pdf` not found! Send your `fullstack_resume.pdf` file directly in this Telegram chat once, and I will save it automatically.";
             }
 
+            if (Files.exists(Paths.get("/app/playwright-driver"))) {
+                System.setProperty("playwright.cli.dir", "/app/playwright-driver");
+            }
+
             Playwright.CreateOptions createOptions = new Playwright.CreateOptions()
                 .setEnv(Map.of(
                     "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1",
@@ -157,13 +163,27 @@ public class NaukriProfileService {
                 return "✅ *Success:* Naukri profile & `fullstack_resume.pdf` updated at *" + timeNow + " IST*!";
             }
         } catch (Throwable t) {
-            return "❌ *Error updating Naukri profile:* " + t.getClass().getSimpleName() + ": " + t.getMessage();
+            t.printStackTrace();
+            String rootCause = getRootCauseMessage(t);
+            return "❌ *Error updating Naukri profile:*\n" + rootCause;
         } finally {
             try {
                 if (tempAuthFile != null) Files.deleteIfExists(tempAuthFile);
                 if (tempResumeFile != null) Files.deleteIfExists(tempResumeFile);
             } catch (Exception ignored) {}
         }
+    }
+
+    private String getRootCauseMessage(Throwable t) {
+        StringWriter sw = new StringWriter();
+        t.printStackTrace(new PrintWriter(sw));
+        String fullTrace = sw.toString();
+        Throwable root = t;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String summary = root.getClass().getName() + ": " + root.getMessage();
+        return summary + "\n```\n" + fullTrace.substring(0, Math.min(fullTrace.length(), 900)) + "\n```";
     }
 
     private Path resolveFullStackResume() throws Exception {
