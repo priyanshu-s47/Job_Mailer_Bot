@@ -11,8 +11,12 @@ WORKDIR /app
 RUN mkdir -p /app/data
 COPY --from=build /app/target/*.jar app.jar
 
-# Pre-install Chromium inside the Docker image so runtime never fails
-RUN java -cp app.jar -Dloader.main=com.microsoft.playwright.CLI org.springframework.boot.loader.launch.PropertiesLauncher install chromium
+# Pre-install exact Chromium version matching pom.xml without needing PropertiesLauncher
+RUN mkdir -p /tmp/extracted && \
+    cd /tmp/extracted && \
+    jar -xf /app/app.jar && \
+    java -cp "BOOT-INF/classes:BOOT-INF/lib/*" com.microsoft.playwright.CLI install chromium && \
+    rm -rf /tmp/extracted
 
 EXPOSE 8088
-ENTRYPOINT ["java", "-Xmx280m", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Xmx180m", "-Xms128m", "-XX:MaxMetaspaceSize=96m", "-XX:+UseSerialGC", "-jar", "app.jar"]

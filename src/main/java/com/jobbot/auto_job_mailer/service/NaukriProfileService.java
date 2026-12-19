@@ -96,26 +96,24 @@ public class NaukriProfileService {
                 return "❌ *Error:* `fullstack_resume.pdf` not found! Send your `fullstack_resume.pdf` file directly in this Telegram chat once, and I will save it automatically.";
             }
 
-            try (Playwright playwright = Playwright.create()) {
-                Browser browser = playwright.chromium().launch(
-                    new BrowserType.LaunchOptions()
-                        .setHeadless(true)
-                        .setArgs(List.of("--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"))
-                );
-
-                BrowserContext context = browser.newContext(
-                    new Browser.NewContextOptions()
-                        .setStorageStatePath(tempAuthFile)
-                        .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-                );
+            try (Playwright playwright = Playwright.create();
+                 Browser browser = playwright.chromium().launch(
+                     new BrowserType.LaunchOptions()
+                         .setHeadless(true)
+                         .setArgs(List.of("--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"))
+                 );
+                 BrowserContext context = browser.newContext(
+                     new Browser.NewContextOptions()
+                         .setStorageStatePath(tempAuthFile)
+                         .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                 )) {
 
                 Page page = context.newPage();
                 page.navigate("https://www.naukri.com/mnjuser/profile");
-                page.waitForLoadState(LoadState.NETWORKIDLE);
-                humanDelay(2500, 4500);
+                page.waitForLoadState(LoadState.DOMCONTENTLOADED);
+                humanDelay(3000, 5000);
 
                 if (page.url().contains("nlogin/login")) {
-                    browser.close();
                     return "⚠️ *Alert:* Naukri session expired! Please regenerate `naukri-auth.json` and update `NAUKRI_SESSION_JSON` on Render.";
                 }
 
@@ -142,7 +140,6 @@ public class NaukriProfileService {
 
                 String timeNow = LocalTime.now(ZoneId.of("Asia/Kolkata"))
                     .format(DateTimeFormatter.ofPattern("hh:mm a"));
-                browser.close();
 
                 return "✅ *Success:* Naukri profile & `fullstack_resume.pdf` updated at *" + timeNow + " IST*!";
             }
@@ -196,7 +193,7 @@ public class NaukriProfileService {
 
         // 4. Fallback: Base64 env variable on Render
         if (fullstackResumeBase64 != null && !fullstackResumeBase64.isBlank()) {
-            byte[] pdfBytes = Base64.getDecoder().decode(fullstackResumeBase64.replaceAll("\\s+", ""));
+            byte[] pdfBytes = Base64.getDecoder().decode(fullstackResumeBase64.replaceAll("\s+", ""));
             Files.write(tempFile, pdfBytes);
             return tempFile;
         }
