@@ -22,6 +22,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -96,11 +97,23 @@ public class NaukriProfileService {
                 return "❌ *Error:* `fullstack_resume.pdf` not found! Send your `fullstack_resume.pdf` file directly in this Telegram chat once, and I will save it automatically.";
             }
 
-            try (Playwright playwright = Playwright.create();
+            Playwright.CreateOptions createOptions = new Playwright.CreateOptions()
+                .setEnv(Map.of(
+                    "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1",
+                    "PLAYWRIGHT_BROWSERS_PATH", "/ms-playwright"
+                ));
+
+            try (Playwright playwright = Playwright.create(createOptions);
                  Browser browser = playwright.chromium().launch(
                      new BrowserType.LaunchOptions()
                          .setHeadless(true)
-                         .setArgs(List.of("--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"))
+                         .setArgs(List.of(
+                             "--no-sandbox",
+                             "--disable-dev-shm-usage",
+                             "--disable-gpu",
+                             "--single-process",
+                             "--no-zygote"
+                         ))
                  );
                  BrowserContext context = browser.newContext(
                      new Browser.NewContextOptions()
@@ -143,8 +156,8 @@ public class NaukriProfileService {
 
                 return "✅ *Success:* Naukri profile & `fullstack_resume.pdf` updated at *" + timeNow + " IST*!";
             }
-        } catch (Exception e) {
-            return "❌ *Error updating Naukri profile:* " + e.getMessage();
+        } catch (Throwable t) {
+            return "❌ *Error updating Naukri profile:* " + t.getClass().getSimpleName() + ": " + t.getMessage();
         } finally {
             try {
                 if (tempAuthFile != null) Files.deleteIfExists(tempAuthFile);
