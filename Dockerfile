@@ -15,7 +15,8 @@ COPY --from=build /app/target/*.jar app.jar
 RUN mkdir -p /tmp/extracted /tmp/bundle && \
     cd /tmp/extracted && \
     jar -xf /app/app.jar && \
-    jar -xf BOOT-INF/lib/driver-bundle-1.49.0.jar -C /tmp/bundle && \
+    cd /tmp/bundle && \
+    jar -xf /tmp/extracted/BOOT-INF/lib/driver-bundle-1.49.0.jar && \
     cp -r /tmp/bundle/driver/linux/* /app/pw-driver/ && \
     chmod -R +x /app/pw-driver && \
     /app/pw-driver/playwright.sh install chromium && \
