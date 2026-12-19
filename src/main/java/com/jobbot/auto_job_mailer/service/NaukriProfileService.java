@@ -17,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
@@ -26,6 +27,9 @@ public class NaukriProfileService {
 
     @Value("${NAUKRI_SESSION_JSON:}")
     private String naukriSessionJson;
+
+    @Value("${FULLSTACK_RESUME_BASE64:}")
+    private String fullstackResumeBase64;
 
     @Lazy
     @Autowired
@@ -68,14 +72,9 @@ public class NaukriProfileService {
             tempAuthFile = Files.createTempFile("naukri-auth-", ".json");
             Files.writeString(tempAuthFile, naukriSessionJson);
 
-            ClassPathResource resource = new ClassPathResource("fullstack_resume.pdf");
-            if (!resource.exists()) {
-                return "❌ *Error:* `fullstack_resume.pdf` not found in `src/main/resources/`!";
-            }
-
-            tempResumeFile = Files.createTempFile("Priyanshu_Sharma_FullStack_", ".pdf");
-            try (InputStream in = resource.getInputStream()) {
-                Files.copy(in, tempResumeFile, StandardCopyOption.REPLACE_EXISTING);
+            tempResumeFile = resolveFullStackResume();
+            if (tempResumeFile == null) {
+                return "❌ *Error:* Resume not found! Either set `FULLSTACK_RESUME_BASE64` on Render or add `fullstack_resume.pdf` inside `src/main/resources/resumes/`.";
             }
 
             try (Playwright playwright = Playwright.create()) {
@@ -92,7 +91,7 @@ public class NaukriProfileService {
                 );
 
                 Page page = context.newPage();
-                page.navigate("https://naukri.com");
+                page.navigate("https://www.naukri.com/mnjuser/profile");
                 page.waitForLoadState(LoadState.NETWORKIDLE);
                 humanDelay(2500, 4500);
 
@@ -136,6 +135,31 @@ public class NaukriProfileService {
                 if (tempResumeFile != null) Files.deleteIfExists(tempResumeFile);
             } catch (Exception ignored) {}
         }
+    }
+
+    private Path resolveFullStackResume() throws Exception {
+        Path tempFile = Files.createTempFile("Priyanshu_Sharma_FullStack_", ".pdf");
+
+        // 1. First priority: Decode from FULLSTACK_RESUME_BASE64 env variable on Render
+        if (fullstackResumeBase64 != null && !fullstackResumeBase64.isBlank()) {
+            byte[] pdfBytes = Base64.getDecoder().decode(fullstackResumeBase64.replaceAll("\\s+", ""));
+            Files.write(tempFile, pdfBytes);
+            return tempFile;
+        }
+
+        // 2. Second priority: Check classpath locations (resumes/ first, then root resources/)
+        for (String path : List.of("resumes/fullstack_resume.pdf", "fullstack_resume.pdf")) {
+            ClassPathResource resource = new ClassPathResource(path);
+            if (resource.exists()) {
+                try (InputStream in = resource.getInputStream()) {
+                    Files.copy(in, tempFile, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return tempFile;
+            }
+        }
+
+        Files.deleteIfExists(tempFile);
+        return null;
     }
 
     private void humanDelay(int minMs, int maxMs) {
