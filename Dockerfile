@@ -6,7 +6,7 @@ COPY src ./src
 RUN mvn clean package -DskipTests -B
 
 # Stage 2: Run the JAR with Playwright & Pre-installed Chromium
-FROM mcr.microsoft.com/playwright/java:v1.65.2-noble
+FROM mcr.microsoft.com/playwright/java:v1.49.0-noble
 WORKDIR /app
 RUN mkdir -p /app/data
 COPY --from=build /app/target/*.jar app.jar
@@ -16,4 +16,3 @@ RUN java -cp app.jar -Dloader.main=com.microsoft.playwright.CLI org.springframew
 
 EXPOSE 8088
 ENTRYPOINT ["java", "-Xmx280m", "-jar", "app.jar"]
-s
