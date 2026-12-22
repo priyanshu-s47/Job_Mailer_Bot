@@ -5,30 +5,9 @@ COPY pom.xml .
 COPY src ./src
 RUN mvn clean package -DskipTests -B
 
-# Stage 2: Ubuntu Jammy JRE + System Chromium for Playwright
-FROM eclipse-temurin:21-jre-jammy
+# Stage 2: Official Microsoft Playwright Java image (Pre-installed Chromium + Drivers + Java 21)
+FROM https://microsoft.com/playwright/java:v1.49.0-noble
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    chromium \
-    libnss3 \
-    libnspr4 \
-    libatk1.0-0 \
-    libatk-bridge2.0-0 \
-    libcups2 \
-    libdrm2 \
-    libxkbcommon0 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxfixes3 \
-    libxrandr2 \
-    libgbm1 \
-    libasound2 \
-    fonts-liberation \
-    && rm -rf /var/lib/apt/lists/*
-
-ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 
 RUN mkdir -p /app/data/resumes
 COPY --from=build /app/target/*.jar app.jar
