@@ -20,6 +20,8 @@ import org.telegram.telegrambots.meta.api.objects.commands.BotCommand;
 import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeDefault;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -32,7 +34,7 @@ public class JobTelegramBot extends TelegramLongPollingBot {
     private String botUsername;
 
     @Value("${TELEGRAM_ADMIN_CHAT_ID:}")
-    private String adminChatIdEnv;
+    private String adminChatId;
 
     @Autowired
     private PdfService pdfService;
@@ -54,14 +56,7 @@ public class JobTelegramBot extends TelegramLongPollingBot {
     }
 
     @PostConstruct
-    public void initBot() {
-        if (adminChatIdEnv != null && !adminChatIdEnv.isBlank()) {
-            try {
-                this.activeChatId = Long.parseLong(adminChatIdEnv.trim());
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    public void registerBotCommands() {
         try {
             List<BotCommand> commands = List.of(
                 new BotCommand("start", "Show all commands & bot status"),
@@ -86,12 +81,21 @@ public class JobTelegramBot extends TelegramLongPollingBot {
     }
 
     public Long getActiveChatId() {
-        return activeChatId;
+        if (activeChatId != null) {
+            return activeChatId;
+        }
+        if (adminChatId != null && !adminChatId.isBlank()) {
+            try {
+                return Long.parseLong(adminChatId.trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        return null;
     }
 
     public void sendNotification(String text) {
-        if (activeChatId != null) {
-            sendReply(activeChatId, text);
+        Long targetChatId = getActiveChatId();
+        if (targetChatId != null) {
+            sendReply(targetChatId, text);
         }
     }
 
@@ -101,7 +105,6 @@ public class JobTelegramBot extends TelegramLongPollingBot {
         long chatId = update.getMessage().getChatId();
         this.activeChatId = chatId;
 
-        // 1. Handle Text Messages & Commands
         if (update.getMessage().hasText()) {
             String text = update.getMessage().getText().trim();
 
@@ -120,7 +123,6 @@ public class JobTelegramBot extends TelegramLongPollingBot {
             return;
         }
 
-        // 2. Handle Uploaded PDF Documents
         if (update.getMessage().hasDocument()) {
             processUploadedPdf(chatId, update.getMessage().getDocument());
         }
@@ -128,7 +130,7 @@ public class JobTelegramBot extends TelegramLongPollingBot {
 
     private void sendStartMenu(long chatId) {
         sendReply(chatId, """
-                🤖 *Auto Job Mailer & Naukri Bot is Online!*
+                🤖 *Vanguard Career Engine is Online!*
 
                 📥 *Apply to Jobs:*
                 • Send a *PDF* containing job descriptions & HR emails
@@ -143,9 +145,10 @@ public class JobTelegramBot extends TelegramLongPollingBot {
                 • /clear — Remove pending & failed items
                 • /reset — Wipe entire database for a fresh start
 
-                🚀 *Naukri Profile Automation:*
-                • /naukri — Update Naukri profile & resume right now
-                • _Auto-Schedule:_ Runs automatically every day between *9:02 AM – 9:54 AM IST* (no command needed).
+                🚀 *Naukri Profile Automation (Full-Stack Only):*
+                • Send `fullstack_resume.pdf` here anytime to update your stored Naukri resume
+                • /naukri — Update Naukri profile & `fullstack_resume.pdf` right now
+                • _Auto-Schedule:_ Runs daily between *9:02 AM – 9:54 AM IST* automatically.
                 """);
     }
 
@@ -255,7 +258,7 @@ public class JobTelegramBot extends TelegramLongPollingBot {
     }
 
     private void triggerManualNaukriUpdate(long chatId) {
-        sendReply(chatId, "🚀 Starting manual Naukri profile update & uploading `fullstack_resume.pdf`...\n⏳ Please wait ~15–20 seconds.");
+        sendReply(chatId, "🚀 Starting Naukri profile update & uploading `fullstack_resume.pdf`...\n⏳ Please wait ~15–20 seconds.");
         CompletableFuture.runAsync(() -> {
             String result = naukriProfileService.updateNaukriFullStackProfile();
             sendReply(chatId, result);
@@ -277,13 +280,23 @@ public class JobTelegramBot extends TelegramLongPollingBot {
             return;
         }
 
-        sendReply(chatId, "📄 Downloading and scanning `" + fileName + "`...");
         File tempPdf = null;
         try {
             GetFile getFile = new GetFile(doc.getFileId());
             org.telegram.telegrambots.meta.api.objects.File tgFile = execute(getFile);
             tempPdf = downloadFile(tgFile);
 
+            // If user sends fullstack_resume.pdf, save it for Naukri profile updates
+            String lowerName = fileName.toLowerCase();
+            if (lowerName.contains("fullstack") || lowerName.contains("full_stack") || lowerName.contains("naukri")) {
+                try (InputStream in = new FileInputStream(tempPdf)) {
+                    String saveResult = naukriProfileService.saveUploadedFullStackResume(in);
+                    sendReply(chatId, saveResult);
+                }
+                return;
+            }
+
+            sendReply(chatId, "📄 Downloading and scanning `" + fileName + "`...");
             String pdfText = pdfService.extractTextFromFile(tempPdf);
             int queued = aiService.processJobTextAndQueueEmails(pdfText);
 
