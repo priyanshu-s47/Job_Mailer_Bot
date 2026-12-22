@@ -6,7 +6,7 @@ COPY src ./src
 RUN mvn clean package -DskipTests -B
 
 # Stage 2: Official Microsoft Playwright Java image (Pre-installed Chromium + Drivers + Java 21)
-FROM https://microsoft.com/playwright/java:v1.49.0-noble
+FROM mcr.microsoft.com/playwright/java:v1.49.0-noble
 WORKDIR /app
 
 RUN mkdir -p /app/data/resumes
