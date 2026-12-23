@@ -109,7 +109,7 @@ public class NaukriProfileService {
             return "Resume file not found on server! Please upload your backend_resume.pdf here right now—I will save it permanently and update Naukri immediately.";
         }
 
-        String profileUrl = "https://" + "https://naukri.com" + "/mnjuser/profile";
+        String profileUrl = "https://naukri.com" + "/mnjuser/profile";
         Page activePage = null;
 
         try (Playwright playwright = Playwright.create()) {
