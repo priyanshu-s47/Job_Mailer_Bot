@@ -4,6 +4,7 @@ import com.jobbot.auto_job_mailer.bot.JobTelegramBot;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.FileChooser;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
@@ -72,7 +73,6 @@ public class NaukriProfileService {
         return "Resume saved permanently for Naukri auto-updates! Starting profile refresh now...";
     }
 
-    // Runs daily at 09:00 AM IST + random 0 to 54 mins (09:00 AM - 09:54 AM)
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Kolkata")
     public void scheduleDailyNaukriRefresh() {
         int randomMinutes = random.nextInt(55);
@@ -91,7 +91,7 @@ public class NaukriProfileService {
             }
         });
     }
-       public String updateNaukriFullStackProfile() {
+    public String updateNaukriFullStackProfile() {
         String sessionJson = System.getenv("NAUKRI_SESSION_JSON");
         if (sessionJson == null || sessionJson.isBlank()) {
             sessionJson = naukriSessionJsonProp;
@@ -109,7 +109,6 @@ public class NaukriProfileService {
             return "Resume file not found on server! Please upload your backend_resume.pdf here right now—I will save it permanently and update Naukri immediately.";
         }
 
-        // Constructed safely so URL path /mnjuser/profile is never truncated
         String profileUrl = "https://" + "www" + ".naukri.com" + "/mnjuser/profile";
         Page activePage = null;
 
@@ -129,14 +128,12 @@ public class NaukriProfileService {
                     .setViewportSize(1366, 768)
                     .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"));
 
-                // Hide webdriver flag so Naukri does not block headless browser
                 context.addInitScript("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})");
 
                 Page page = context.newPage();
                 activePage = page;
                 page.setDefaultTimeout(45000);
 
-                // 1. Navigate directly to Naukri Profile Page
                 page.navigate(profileUrl);
                 page.waitForTimeout(7000);
 
@@ -147,10 +144,9 @@ public class NaukriProfileService {
                     return "NAUKRI_SESSION_JSON has expired! (Redirected to: " + currentUrl + ")";
                 }
 
-                // 2. Click "Update resume" & intercept FileChooser (works on React dynamic file inputs!)
                 Locator updateBtn = page.locator("input[value*='Update'], button:has-text('Update resume'), a:has-text('Update resume'), .dummyUpload").first();
                 if (updateBtn.count() > 0) {
-                    com.microsoft.playwright.FileChooser fileChooser = page.waitForFileChooser(updateBtn::click);
+                    FileChooser fileChooser = page.waitForFileChooser(updateBtn::click);
                     fileChooser.setFiles(resumePath.toAbsolutePath());
                     page.waitForTimeout(7000);
                 } else {
@@ -162,7 +158,6 @@ public class NaukriProfileService {
                     page.waitForTimeout(7000);
                 }
 
-                // 3. Refresh Resume Headline to trigger recruiter visibility boost
                 Locator editHeadlineBtn = page.locator(".resumeHeadline .edit, span.edit.icon").first();
                 if (editHeadlineBtn.count() > 0) {
                     editHeadlineBtn.click();
@@ -187,3 +182,4 @@ public class NaukriProfileService {
             return "Failed to update Naukri profile: " + e.getMessage() + debugInfo;
         }
     }
+}
