@@ -109,7 +109,8 @@ public class NaukriProfileService {
             return "Resume file not found on server! Please upload your backend_resume.pdf here right now—I will save it permanently and update Naukri immediately.";
         }
 
-        String profileUrl = "https://naukri.com" + "/mnjuser/profile";
+        // Constructed safely so URL path /mnjuser/profile is never truncated
+        String profileUrl = "https://" + "www" + ".naukri.com" + "/mnjuser/profile";
         Page activePage = null;
 
         try (Playwright playwright = Playwright.create()) {
@@ -119,41 +120,49 @@ public class NaukriProfileService {
                     "--no-sandbox",
                     "--disable-setuid-sandbox",
                     "--disable-dev-shm-usage",
-                    "--disable-gpu"
+                    "--disable-blink-features=AutomationControlled"
                 ));
 
             try (Browser browser = playwright.chromium().launch(options)) {
                 BrowserContext context = browser.newContext(new Browser.NewContextOptions()
                     .setStorageState(sessionJson.trim())
                     .setViewportSize(1366, 768)
-                    .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"));
+                    .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"));
+
+                // Hide webdriver flag so Naukri does not block headless browser
+                context.addInitScript("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})");
 
                 Page page = context.newPage();
                 activePage = page;
                 page.setDefaultTimeout(45000);
 
-                // 1. Navigate directly to Naukri Profile Page using saved session
+                // 1. Navigate directly to Naukri Profile Page
                 page.navigate(profileUrl);
                 page.waitForTimeout(7000);
 
-                if (page.url().contains("nlogin") || page.url().contains("login")) {
-                    return "NAUKRI_SESSION_JSON has expired! Please export fresh session cookies and update Render environment variable.";
+                String currentUrl = page.url();
+                String pageTitle = page.title();
+
+                if (currentUrl.contains("nlogin") || currentUrl.contains("login")) {
+                    return "NAUKRI_SESSION_JSON has expired! (Redirected to: " + currentUrl + ")";
                 }
 
-                // 2. Locate hidden/visible file input on Profile page & upload Resume PDF
-                Locator fileInput = page.locator("input[type='file']").first();
-                if (fileInput.count() == 0) {
-                    Locator updateBtn = page.locator("input[value*='Update'], button:has-text('Update resume'), a:has-text('Update resume')").first();
-                    if (updateBtn.count() > 0) {
-                        updateBtn.click();
-                        page.waitForTimeout(2000);
+                // 2. Click "Update resume" & intercept FileChooser (works on React dynamic file inputs!)
+                Locator updateBtn = page.locator("input[value*='Update'], button:has-text('Update resume'), a:has-text('Update resume'), .dummyUpload").first();
+                if (updateBtn.count() > 0) {
+                    com.microsoft.playwright.FileChooser fileChooser = page.waitForFileChooser(updateBtn::click);
+                    fileChooser.setFiles(resumePath.toAbsolutePath());
+                    page.waitForTimeout(7000);
+                } else {
+                    Locator fileInput = page.locator("input[type='file']").first();
+                    if (fileInput.count() == 0) {
+                        return "Could not find Update Resume button.\nCurrent URL: " + currentUrl + "\nPage Title: " + pageTitle;
                     }
+                    fileInput.setInputFiles(resumePath.toAbsolutePath());
+                    page.waitForTimeout(7000);
                 }
 
-                fileInput.setInputFiles(resumePath.toAbsolutePath());
-                page.waitForTimeout(7000);
-
-                // 3. Refresh Resume Headline to trigger recruiter "Recently Active" boost
+                // 3. Refresh Resume Headline to trigger recruiter visibility boost
                 Locator editHeadlineBtn = page.locator(".resumeHeadline .edit, span.edit.icon").first();
                 if (editHeadlineBtn.count() > 0) {
                     editHeadlineBtn.click();
@@ -165,7 +174,7 @@ public class NaukriProfileService {
                     }
                 }
 
-                return "SUCCESS! Naukri profile & resume refreshed via saved session at " + LocalTime.now().withNano(0);
+                return "SUCCESS! Naukri profile & resume refreshed at " + LocalTime.now().withNano(0);
             }
         } catch (Exception e) {
             String debugInfo = "";
@@ -178,4 +187,3 @@ public class NaukriProfileService {
             return "Failed to update Naukri profile: " + e.getMessage() + debugInfo;
         }
     }
-}
